@@ -1,0 +1,160 @@
+name: Issue Assign Bot
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: assign-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  assign:
+    name: Handle /assign and /unassign commands
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.type != 'Bot' &&
+      (contains(github.event.comment.body, '/assign') ||
+       contains(github.event.comment.body, '/unassign'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Process assign command
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            const commenter = context.payload.comment.user.login;
+            const comment_id = context.payload.comment.id;
+            const lines = (context.payload.comment.body || "").split(/\r?\n/);
+            const commands = new Set();
+            let fenceChar = "";
+            let fenceLen = 0;
+
+            for (const line of lines) {
+              if (fenceChar) {
+                const closePattern = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
+                if (closePattern.test(line)) {
+                  fenceChar = "";
+                  fenceLen = 0;
+                }
+                continue;
+              }
+              const trimmed = line.trim();
+              if (trimmed.startsWith(">")) continue;
+
+              const backtickOpen = /^ {0,3}(`{3,})[^`]*$/.exec(line);
+              const tildeOpen = /^ {0,3}(~{3,}).*$/.exec(line);
+              const fenceOpen = backtickOpen || tildeOpen;
+              if (fenceOpen) {
+                fenceChar = fenceOpen[1][0];
+                fenceLen = fenceOpen[1].length;
+                continue;
+              }
+
+              const match = /^\/(assign|unassign)$/i.exec(trimmed);
+              if (match) commands.add(match[1].toLowerCase());
+            }
+
+            if (commands.size !== 1) return;
+
+            const command = [...commands][0];
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number,
+            });
+            const assignees = (issue.assignees || []).map((a) => a.login);
+
+            const react = async (content) => {
+              await github.rest.reactions.createForIssueComment({
+                owner,
+                repo,
+                comment_id,
+                content,
+              });
+            };
+            const reply = async (body) => {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            };
+
+            if (command === "assign") {
+              if (issue.state !== "open") {
+                await reply(`@${commenter} this issue is closed, so it cannot be assigned.`);
+                return;
+              }
+              if (assignees.includes(commenter)) {
+                await react("+1");
+                await reply(`@${commenter} this issue is already assigned to you.`);
+                return;
+              }
+              if (assignees.length > 0) {
+                const owners = assignees.map((login) => `@${login}`).join(", ");
+                await reply(
+                  `@${commenter} this issue is already assigned to ${owners}. Please pick another open issue.`
+                );
+                return;
+              }
+
+              // Enforce max 1 open assigned issue per non-maintainer contributor.
+              if (commenter.toLowerCase() !== owner.toLowerCase()) {
+                const { data: existing } = await github.rest.issues.listForRepo({
+                  owner,
+                  repo,
+                  state: "open",
+                  assignee: commenter,
+                  per_page: 5,
+                });
+                const openIssues = existing.filter((item) => !item.pull_request);
+                if (openIssues.length >= 1) {
+                  const refs = openIssues.map((item) => `#${item.number}`).join(", ");
+                  await reply(
+                    `@${commenter} you already have an open assigned issue (${refs}). Please finish or \`/unassign\` that one before claiming another so everyone gets a fair chance.`
+                  );
+                  return;
+                }
+              }
+
+              await github.rest.issues.addAssignees({
+                owner,
+                repo,
+                issue_number,
+                assignees: [commenter],
+              });
+              await react("rocket");
+              await reply(
+                [
+                  `Assigned to @${commenter}. Thanks for picking this up!`,
+                  "",
+                  `Please check [CONTRIBUTING.md](https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md) before opening your PR and run \`python -m pip check\`, \`python -m compileall -q app tests\`, and the targeted \`pytest\` commands listed in this issue.`,
+                  "",
+                  "If this is a Medium or Hard issue, please share a short 3-bullet approach here before writing a large PR. If you can no longer work on it, comment `/unassign` so someone else can jump in.",
+                ].join("\n")
+              );
+              return;
+            }
+
+            if (command === "unassign") {
+              if (!assignees.includes(commenter)) {
+                await reply(`@${commenter} you are not currently assigned to this issue.`);
+                return;
+              }
+              await github.rest.issues.removeAssignees({
+                owner,
+                repo,
+                issue_number,
+                assignees: [commenter],
+              });
+              await react("+1");
+              await reply(`Unassigned @${commenter}. This issue is open for someone else to claim.`);
+            }
