@@ -1,7 +1,9 @@
 name: Issue Assign Bot
 
 on:
-  issue_comment:
+  # Safe issue_comment trigger: filters pull_request == null, never checks out
+  # PR code, and holds only issues:write + contents:read.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
 
 permissions:
@@ -113,7 +115,7 @@ jobs:
                   repo,
                   state: "open",
                   assignee: commenter,
-                  per_page: 5,
+                  per_page: 100,
                 });
                 const openIssues = existing.filter((item) => !item.pull_request);
                 if (openIssues.length >= 1) {
