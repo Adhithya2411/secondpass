@@ -1,5 +1,6 @@
 # secondpass
 
+[![PyPI](https://img.shields.io/pypi/v/secondpass.svg)](https://pypi.org/project/secondpass/)
 [![CI](https://github.com/AmazingDude/secondpass/actions/workflows/ci.yml/badge.svg)](https://github.com/AmazingDude/secondpass/actions/workflows/ci.yml)
 [![Windows Package](https://github.com/AmazingDude/secondpass/actions/workflows/windows-package.yml/badge.svg)](https://github.com/AmazingDude/secondpass/actions/workflows/windows-package.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
@@ -27,18 +28,10 @@ Optional BYOK LLM passes (Security + Architecture), durable SQLite history, a lo
 Requires Python 3.10+ and Git (for `--diff`).
 
 ```bash
-git clone https://github.com/AmazingDude/secondpass.git
-cd secondpass
-
-python -m venv .venv
-# Linux / macOS
-source .venv/bin/activate
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-
-pip install .
-# Faster alternative on Windows/Linux if uv is installed:
-# uv pip install --python .\.venv\Scripts\python.exe .
+pip install secondpass
+# Or install isolated with uv / pipx:
+# uv tool install secondpass
+# pipx install secondpass
 ```
 
 Verify your local setup (reads no `.env` and makes no network calls):
@@ -46,6 +39,20 @@ Verify your local setup (reads no `.env` and makes no network calls):
 ```bash
 secondpass doctor
 ```
+
+<details>
+<summary>Install from source (for contributors)</summary>
+
+```bash
+git clone https://github.com/AmazingDude/secondpass.git
+cd secondpass
+python -m venv .venv
+# Linux / macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -e ".[dev,memory]"
+```
+
+</details>
 
 ### 1. Turn a recurring PR comment into a verified local rule
 
